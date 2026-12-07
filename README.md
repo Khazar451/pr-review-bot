@@ -84,7 +84,7 @@ GITHUB_TOKEN=ghp_... node packages/cli/dist/index.js pr owner/repo#123 --post
 
 Copy [`packages/github-action/workflow.example.yml`](packages/github-action/workflow.example.yml) into `.github/workflows/pr-review.yml` in your target repository.
 
-- Uses `GITHUB_TOKEN` only — **no external secrets or LLM keys required**.
+- Uses `GITHUB_TOKEN` only (conflicting branch edit for PR #4 demo).
 - Posts a **non-blocking `COMMENT` review** with inline findings + 1-click ```` ```suggestion ```` blocks and upserts a sticky walkthrough summary comment (`<!-- pr-review-bot:summary -->`).
 - Writes the walkthrough to `$GITHUB_STEP_SUMMARY` and optionally exports SARIF 2.1.0 via `sarif-output`.
 
