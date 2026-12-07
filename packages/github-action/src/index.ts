@@ -62,18 +62,82 @@ function readInput(name: string, envFallback: string, defaultValue = ""): string
   return defaultValue;
 }
 
-export async function runAction(): Promise<void> {
-  const prPayload = github.context.payload.pull_request;
-  if (!prPayload) {
-    core.info("Not a pull_request event; skipping PR review.");
-    return;
+async function resolvePullNumber(
+  octokit: Octokit,
+  owner: string,
+  repo: string
+): Promise<{ pullNumber: number | null; onlyIfConflicting: boolean }> {
+  // 1. Explicit pull-number input (e.g. workflow_dispatch)
+  const explicitRaw = readInput("pull-number", "REVIEWBOT_PULL_NUMBER");
+  if (explicitRaw) {
+    const parsed = Number.parseInt(explicitRaw, 10);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return { pullNumber: parsed, onlyIfConflicting: false };
+    }
   }
 
+  // 2. pull_request / pull_request_target events
+  const prPayload = github.context.payload.pull_request;
+  if (prPayload?.number) {
+    return { pullNumber: prPayload.number, onlyIfConflicting: false };
+  }
+
+  // 3. issue_comment event (`/review` command on a PR)
+  const issuePayload = github.context.payload.issue;
+  const commentBody = String(github.context.payload.comment?.body ?? "").trim();
+  if (
+    github.context.eventName === "issue_comment" &&
+    issuePayload?.pull_request &&
+    /^\/review\b/i.test(commentBody)
+  ) {
+    return { pullNumber: issuePayload.number, onlyIfConflicting: false };
+  }
+
+  // 4. push event fallback: GitHub skips `pull_request` workflows on conflicting
+  // (DIRTY) PRs; detect any open conflicting PR for the pushed branch so
+  // github-actions[bot] still reviews it automatically without pull_request_target.
+  if (
+    github.context.eventName === "push" &&
+    github.context.ref.startsWith("refs/heads/")
+  ) {
+    const branch = github.context.ref.slice("refs/heads/".length);
+    const { data: openPrs } = await octokit.rest.pulls.list({
+      owner,
+      repo,
+      head: `${owner}:${branch}`,
+      state: "open",
+      per_page: 5,
+    });
+    const pr = openPrs[0];
+    if (pr) {
+      return { pullNumber: pr.number, onlyIfConflicting: true };
+    }
+  }
+
+  return { pullNumber: null, onlyIfConflicting: false };
+}
+
+export async function runAction(): Promise<void> {
   const token =
     readInput("github-token", "REVIEWBOT_GITHUB_TOKEN") ||
     process.env.GITHUB_TOKEN;
   if (!token) {
     core.setFailed("Missing github-token input or GITHUB_TOKEN environment variable.");
+    return;
+  }
+
+  const { owner, repo } = github.context.repo;
+  const octokit = new Octokit({ auth: token });
+
+  const { pullNumber, onlyIfConflicting } = await resolvePullNumber(
+    octokit,
+    owner,
+    repo
+  );
+  if (!pullNumber) {
+    core.info(
+      `No target pull request found for event '${github.context.eventName}'; skipping.`
+    );
     return;
   }
 
@@ -94,16 +158,20 @@ export async function runAction(): Promise<void> {
     "REVIEWBOT_FAIL_ON_SEVERITY"
   ).toLowerCase();
 
-  const { owner, repo } = github.context.repo;
-  const pullNumber = prPayload.number;
   const workspaceDir = process.env.GITHUB_WORKSPACE || process.cwd();
 
-  const octokit = new Octokit({ auth: token });
   const prData = await fetchPullRequestReviewData(octokit, {
     owner,
     repo,
     pullNumber,
   });
+
+  if (onlyIfConflicting && !prData.hasMergeConflict) {
+    core.info(
+      `PR #${pullNumber} is cleanly mergeable; skipping push fallback because pull_request workflow handles it.`
+    );
+    return;
+  }
 
   const remoteProvider = new GitHubApiCodebaseProvider({
     octokit,
@@ -113,20 +181,19 @@ export async function runAction(): Promise<void> {
     headSha: prData.headSha,
   });
 
-  // On `pull_request_target` (which also fires for conflicting & fork PRs),
-  // the workspace holds the trusted base branch, NOT the PR head — read PR
-  // files strictly via the GitHub API instead of local disk.
-  const isPullRequestTarget =
-    github.context.eventName === "pull_request_target";
-  const provider: CodebaseProvider = isPullRequestTarget
-    ? remoteProvider
-    : new HybridActionCodebaseProvider(
+  // Only read local workspace files on `pull_request` events where checkout
+  // matches the PR head; on push/comment/workflow_dispatch/pull_request_target
+  // read strictly via the GitHub API for exact base/head SHA fidelity.
+  const useLocalWorkspace = github.context.eventName === "pull_request";
+  const provider: CodebaseProvider = useLocalWorkspace
+    ? new HybridActionCodebaseProvider(
         new LocalFsCodebaseProvider({
           rootDir: workspaceDir,
           baseRef: prData.baseSha,
         }),
         remoteProvider
-      );
+      )
+    : remoteProvider;
 
   const repoFiles = await provider.listFiles();
   const hasCfg = repoFiles.length === 0 || repoFiles.includes(configPath);

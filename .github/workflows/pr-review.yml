@@ -1,22 +1,38 @@
 name: PR Review Bot
 
 on:
-  # Runs on the trusted base branch so the bot reviews automatically as
-  # github-actions[bot] even when a PR has Git merge conflicts or comes from a fork.
-  # Safe because this workflow NEVER checks out or executes untrusted PR head code.
-  pull_request_target: # reviewbot-ignore sec/gha-pull-request-target -- read-only API analysis on trusted base checkout
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # Fallback for conflicting (DIRTY) PRs where GitHub skips `pull_request`
+  push:
+    branches-ignore: [main]
+  # Allow manually re-running as github-actions[bot] via `/review` PR comment
+  issue_comment:
+    types: [created]
+  # Allow triggering as github-actions[bot] for any PR number
+  workflow_dispatch:
+    inputs:
+      pull-number:
+        description: "Pull request number to review"
+        required: true
+        type: string
 
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 jobs:
   review:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review'))
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout trusted base branch (never PR head)
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Run Deterministic PR Review Bot
         uses: ./packages/github-action
@@ -24,3 +40,4 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           post-review: "true"
           fail-on-severity: ""
+          pull-number: ${{ inputs.pull-number || '' }}

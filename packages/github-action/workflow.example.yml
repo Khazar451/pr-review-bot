@@ -1,23 +1,37 @@
 name: PR Review Bot (Zero-Token)
 
 on:
-  # Using pull_request_target ensures github-actions[bot] reviews automatically
-  # even when a PR has Git merge conflicts or comes from a fork.
-  # Safe because this workflow only checks out the trusted base branch and
-  # never executes untrusted PR head code.
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # Fallback for conflicting PRs where GitHub skips `pull_request`
+  push:
+    branches-ignore: [main]
+  # Re-run on demand by commenting `/review` on any PR (including conflicting PRs)
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pull-number:
+        description: "Pull request number to review"
+        required: true
+        type: string
 
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 jobs:
   deterministic-review:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review'))
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout trusted base branch
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Run Deterministic PR Review Bot
         uses: Khazar451/pr-review-bot/packages/github-action@main
@@ -25,5 +39,5 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           config-path: ".reviewbot.yml"
           post-review: "true"
-          # Leave empty for non-blocking COMMENT reviews; set to "critical" to gate CI
           fail-on-severity: ""
+          pull-number: ${{ inputs.pull-number || '' }}

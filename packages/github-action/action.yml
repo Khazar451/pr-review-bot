@@ -30,6 +30,10 @@ inputs:
     description: "Optional severity threshold (critical|high|medium|low) to fail the CI step; blank stays non-blocking"
     required: false
     default: ""
+  pull-number:
+    description: "Optional explicit PR number (for workflow_dispatch runs)"
+    required: false
+    default: ""
 
 outputs:
   risk-level:
@@ -75,4 +79,5 @@ runs:
         REVIEWBOT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
         REVIEWBOT_POST_REVIEW: ${{ inputs.post-review }}
         REVIEWBOT_FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
+        REVIEWBOT_PULL_NUMBER: ${{ inputs.pull-number }}
       run: node "$ACTION_ROOT/packages/github-action/dist/index.js"
