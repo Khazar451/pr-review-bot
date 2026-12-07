@@ -1,0 +1,25 @@
+{
+  "name": "pr-review-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-token, 100% deterministic AST, security, and rule-based PR review bot (Core, CLI, GitHub Action, GitHub App)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "npm run clean --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
