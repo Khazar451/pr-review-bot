@@ -1,0 +1,25 @@
+name: PR Review Bot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Deterministic PR Review Bot
+        uses: ./packages/github-action
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          post-review: "true"
+          fail-on-severity: ""

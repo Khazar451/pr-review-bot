@@ -34,13 +34,45 @@ inputs:
 outputs:
   risk-level:
     description: "Deterministic PR risk level (low, medium, high, critical)"
+    value: ${{ steps.review.outputs.risk-level }}
   risk-score:
     description: "Deterministic PR risk score (0-100)"
+    value: ${{ steps.review.outputs.risk-score }}
   findings-count:
     description: "Total number of active findings (inline + summary)"
+    value: ${{ steps.review.outputs.findings-count }}
   inline-count:
     description: "Number of diff-anchored inline findings posted"
+    value: ${{ steps.review.outputs.inline-count }}
 
 runs:
-  using: "node20"
-  main: "dist/index.js"
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - name: Install and build PR Review Bot
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}/../..
+      run: |
+        if [ ! -f "$ACTION_ROOT/packages/github-action/dist/index.js" ] || [ ! -d "$ACTION_ROOT/node_modules" ]; then
+          npm ci --prefix "$ACTION_ROOT" --workspace=@pr-review-bot/core --workspace=@pr-review-bot/github-action --include-workspace-root
+          npm run build --prefix "$ACTION_ROOT" --workspace=@pr-review-bot/core
+          npm run build --prefix "$ACTION_ROOT" --workspace=@pr-review-bot/github-action
+        fi
+
+    - name: Run Deterministic PR Review Bot
+      id: review
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}/../..
+        REVIEWBOT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        REVIEWBOT_CONFIG_PATH: ${{ inputs.config-path }}
+        REVIEWBOT_SARIF_FILES: ${{ inputs.sarif-files }}
+        REVIEWBOT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+        REVIEWBOT_POST_REVIEW: ${{ inputs.post-review }}
+        REVIEWBOT_FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
+      run: node "$ACTION_ROOT/packages/github-action/dist/index.js"

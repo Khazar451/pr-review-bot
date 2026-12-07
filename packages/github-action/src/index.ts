@@ -54,6 +54,14 @@ function parseListInput(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+function readInput(name: string, envFallback: string, defaultValue = ""): string {
+  const fromCore = core.getInput(name);
+  if (fromCore) return fromCore;
+  const fromEnv = process.env[envFallback]?.trim();
+  if (fromEnv) return fromEnv;
+  return defaultValue;
+}
+
 export async function runAction(): Promise<void> {
   const prPayload = github.context.payload.pull_request;
   if (!prPayload) {
@@ -61,17 +69,30 @@ export async function runAction(): Promise<void> {
     return;
   }
 
-  const token = core.getInput("github-token") || process.env.GITHUB_TOKEN;
+  const token =
+    readInput("github-token", "REVIEWBOT_GITHUB_TOKEN") ||
+    process.env.GITHUB_TOKEN;
   if (!token) {
     core.setFailed("Missing github-token input or GITHUB_TOKEN environment variable.");
     return;
   }
 
-  const configPath = core.getInput("config-path") || ".reviewbot.yml";
-  const sarifPaths = parseListInput(core.getInput("sarif-files") || "");
-  const sarifOutput = core.getInput("sarif-output").trim();
-  const postReview = core.getInput("post-review").toLowerCase() !== "false";
-  const failOnRaw = core.getInput("fail-on-severity").trim().toLowerCase();
+  const configPath = readInput(
+    "config-path",
+    "REVIEWBOT_CONFIG_PATH",
+    ".reviewbot.yml"
+  );
+  const sarifPaths = parseListInput(
+    readInput("sarif-files", "REVIEWBOT_SARIF_FILES")
+  );
+  const sarifOutput = readInput("sarif-output", "REVIEWBOT_SARIF_OUTPUT");
+  const postReview =
+    readInput("post-review", "REVIEWBOT_POST_REVIEW", "true").toLowerCase() !==
+    "false";
+  const failOnRaw = readInput(
+    "fail-on-severity",
+    "REVIEWBOT_FAIL_ON_SEVERITY"
+  ).toLowerCase();
 
   const { owner, repo } = github.context.repo;
   const pullNumber = prPayload.number;
