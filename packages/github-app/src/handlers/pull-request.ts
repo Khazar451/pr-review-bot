@@ -69,9 +69,11 @@ export async function handlePullRequestEvent(
     headSha,
   });
 
+  // Load `.reviewbot.yml` strictly from the trusted base branch so PR authors
+  // cannot weaken or disable rules on their own PR.
   const cfgText =
-    (await provider.readFile(".reviewbot.yml", "head")) ??
-    (await provider.readFile(".reviewbot.yaml", "head"));
+    (await provider.readFile(".reviewbot.yml", "base")) ??
+    (await provider.readFile(".reviewbot.yaml", "base"));
   const { config, warnings } = parseReviewBotConfig(cfgText, ".reviewbot.yml");
   for (const w of warnings) {
     logger.warn(`[${owner}/${repo}#${pullNumber}] ${w}`);

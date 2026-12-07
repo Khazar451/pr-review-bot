@@ -12,6 +12,10 @@ review:
   skipDrafts: true
   # Attach 1-click GitHub ```suggestion auto-fixes where deterministic
   enableSuggestions: true
+  # Set to false to disallow inline `reviewbot-ignore` directives when using fail-on-severity as a merge gate
+  allowInlineSuppressions: true
+  # Rules that cannot be silenced via inline `reviewbot-ignore` or `reviewbot-ignore-file`
+  nonSuppressibleRules: []
   analyzers:
     security: true
     correctness: true

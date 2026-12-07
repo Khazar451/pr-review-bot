@@ -195,9 +195,14 @@ export async function runAction(): Promise<void> {
       )
     : remoteProvider;
 
-  const repoFiles = await provider.listFiles();
-  const hasCfg = repoFiles.length === 0 || repoFiles.includes(configPath);
-  const rawCfgText = hasCfg ? await provider.readFile(configPath, "head") : null;
+  // Always load `.reviewbot.yml` from the trusted BASE branch so a PR author
+  // cannot silence rules or bypass `fail-on-severity` by editing `.reviewbot.yml`
+  // on their own PR branch.
+  const rawCfgText =
+    (await provider.readFile(configPath, "base")) ??
+    (configPath === ".reviewbot.yml"
+      ? await provider.readFile(".reviewbot.yaml", "base")
+      : null);
   const { config, warnings } = parseReviewBotConfig(rawCfgText, configPath);
   for (const w of warnings) core.warning(w);
 

@@ -43,6 +43,7 @@ export function validateAndPartitionFindings(
   existingFingerprints: ReadonlySet<string> = new Set()
 ): ValidationPipelineOutput {
   const disabledSet = new Set(config.disabledRules);
+  const nonSuppressibleSet = new Set(config.review.nonSuppressibleRules);
   const minRank = SEVERITY_RANK[config.review.minSeverity];
   const suppressedFindings: SuppressedFinding[] = [];
   const seenKeys = new Set<string>();
@@ -59,16 +60,21 @@ export function validateAndPartitionFindings(
       continue;
     }
 
-    // 2. Inline suppression comment check
-    const suppReason = isSuppressed(
-      suppressionsByFile.get(raw.path),
-      raw.ruleId,
-      raw.startLine,
-      raw.endLine
-    );
-    if (suppReason) {
-      suppressedFindings.push({ finding: raw, reason: suppReason });
-      continue;
+    // 2. Inline suppression comment check (respecting base config policy)
+    if (
+      config.review.allowInlineSuppressions &&
+      !nonSuppressibleSet.has(raw.ruleId)
+    ) {
+      const suppReason = isSuppressed(
+        suppressionsByFile.get(raw.path),
+        raw.ruleId,
+        raw.startLine,
+        raw.endLine
+      );
+      if (suppReason) {
+        suppressedFindings.push({ finding: raw, reason: suppReason });
+        continue;
+      }
     }
 
     // 3. Minimum severity threshold

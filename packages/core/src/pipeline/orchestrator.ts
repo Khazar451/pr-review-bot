@@ -34,6 +34,11 @@ export interface ReviewPipelineOptions {
   provider: CodebaseProvider;
   /** Optional explicit config override; if omitted, loads `.reviewbot.yml` from provider */
   config?: ReviewBotConfig;
+  /**
+   * Which revision to read `.reviewbot.yml` from when `config` is omitted.
+   * Defaults to `"base"` so PR authors cannot weaken or disable rules on their own PR.
+   */
+  configRef?: "base" | "head";
   /** Optional custom path to `.reviewbot.yml` inside repo */
   configPath?: string;
   /** Optional SARIF 2.1.0 JSON payloads from external linters/SAST tools */
@@ -49,7 +54,7 @@ export interface ReviewPipelineOptions {
 /**
  * Runs the complete zero-token, 100% deterministic PR Review pipeline:
  * 1. Parse unified diff & build exact hunk coordinate index
- * 2. Load `.reviewbot.yml` & filter ignored/binary files
+ * 2. Load `.reviewbot.yml` from trusted base ref & filter ignored/binary files
  * 3. Parse base & head files via WebAssembly Tree-sitter AST engine
  * 4. Execute all enabled deterministic analyzers + SARIF ingestion in parallel
  * 5. Apply inline suppressions, deduplication, hunk-anchor validation & noise cap
@@ -64,26 +69,33 @@ export async function runReviewPipeline(
       ? options.provider
       : new CachedCodebaseProvider(options.provider);
   const astEngine = options.astEngine ?? getDefaultAstEngine();
+  const configRef = options.configRef ?? "base";
 
   const repoFiles = await cachedProvider.listFiles();
   const repoFileSet = new Set(repoFiles);
 
-  // 1. Load configuration (explicit override or repo `.reviewbot.yml`)
+  // 1. Load configuration (explicit override or repo `.reviewbot.yml` from trusted base ref)
+  const cfgPath = options.configPath ?? ".reviewbot.yml";
   let config: ReviewBotConfig;
   if (options.config) {
     config = options.config;
   } else {
-    const cfgPath = options.configPath ?? ".reviewbot.yml";
     let yamlText: string | null = null;
-    if (repoFileSet.size === 0 || repoFileSet.has(cfgPath)) {
-      yamlText = await cachedProvider.readFile(cfgPath, "head");
+    if (
+      configRef === "base" ||
+      repoFileSet.size === 0 ||
+      repoFileSet.has(cfgPath)
+    ) {
+      yamlText = await cachedProvider.readFile(cfgPath, configRef);
     }
     if (
       yamlText === null &&
       cfgPath === ".reviewbot.yml" &&
-      (repoFileSet.size === 0 || repoFileSet.has(".reviewbot.yaml"))
+      (configRef === "base" ||
+        repoFileSet.size === 0 ||
+        repoFileSet.has(".reviewbot.yaml"))
     ) {
-      yamlText = await cachedProvider.readFile(".reviewbot.yaml", "head");
+      yamlText = await cachedProvider.readFile(".reviewbot.yaml", configRef);
     }
     config = parseReviewBotConfig(yamlText, cfgPath).config;
   }
@@ -138,11 +150,49 @@ export async function runReviewPipeline(
     })
   );
 
-  // Parse inline `reviewbot-ignore` suppressions per file
+  // Parse inline `reviewbot-ignore` suppressions per file and flag malformed directives
   const suppressionsByFile = new Map<string, SuppressionTable>();
+  const suppressionWarningFindings: RawFinding[] = [];
   for (const f of analyzedFiles) {
-    if (f.headContent) {
-      suppressionsByFile.set(f.diff.path, parseSuppressions(f.headContent));
+    if (!f.headContent) continue;
+    const table = parseSuppressions(f.headContent);
+    suppressionsByFile.set(f.diff.path, table);
+    for (const w of table.warnings) {
+      if (!f.addedLineNumbers.has(w.line)) continue;
+      suppressionWarningFindings.push({
+        ruleId: "config/invalid-suppression",
+        category: "custom",
+        severity: "low",
+        confidence: 0.95,
+        path: f.diff.path,
+        startLine: w.line,
+        endLine: w.line,
+        side: "RIGHT",
+        title: "Malformed `reviewbot-ignore` directive",
+        message: w.reason,
+        source: "suppressions",
+      });
+    }
+  }
+
+  // Flag PRs that modify `.reviewbot.yml` when enforcing base-branch config
+  const configModifiedFindings: RawFinding[] = [];
+  if (configRef === "base") {
+    const modifiedCfg = allChangedPaths.find(
+      (p) => p === cfgPath || p === ".reviewbot.yml" || p === ".reviewbot.yaml"
+    );
+    if (modifiedCfg) {
+      configModifiedFindings.push({
+        ruleId: "config/reviewbot-modified",
+        category: "architecture",
+        severity: "low",
+        confidence: 1,
+        path: modifiedCfg,
+        title: `Review bot configuration \`${modifiedCfg}\` modified in this PR`,
+        message:
+          "To prevent self-silencing, this review used the trusted **base branch** configuration. Review changes to `.reviewbot.yml` carefully before merging.",
+        source: "config",
+      });
     }
   }
 
@@ -191,6 +241,8 @@ export async function runReviewPipeline(
 
   const rawFindings: RawFinding[] = [
     ...mergeConflictFindings,
+    ...configModifiedFindings,
+    ...suppressionWarningFindings,
     ...secFindings,
     ...bugFindings,
     ...archFindings,

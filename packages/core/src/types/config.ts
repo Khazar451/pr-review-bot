@@ -87,6 +87,8 @@ export const ReviewBotConfigSchema = z.object({
       maxInlineComments: z.number().int().min(1).max(50).default(10),
       skipDrafts: z.boolean().default(true),
       enableSuggestions: z.boolean().default(true),
+      allowInlineSuppressions: z.boolean().default(true),
+      nonSuppressibleRules: z.array(z.string()).default([]),
       analyzers: z
         .object({
           security: z.boolean().default(true),

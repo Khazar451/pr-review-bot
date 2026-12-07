@@ -271,20 +271,23 @@ async function runAstCorrectnessChecks(
           }
 
           const block = node.namedChildren.find((c) => c.type === "block");
-          if (
+          const passStmt =
             block &&
             block.namedChildren.length === 1 &&
-            block.namedChildren[0]?.type === "pass_statement" &&
-            !hasCommentChild(block)
-          ) {
+            block.namedChildren[0]?.type === "pass_statement"
+              ? block.namedChildren[0]
+              : null;
+          if (passStmt && block && !hasCommentChild(block)) {
+            const passLine = passStmt.startPosition.row + 1;
+            const anchorLine = added.has(passLine) ? passLine : startLine;
             findings.push({
               ruleId: "bug/empty-catch",
               category: "correctness",
               severity: "medium",
               confidence: 0.9,
               path,
-              startLine,
-              endLine: startLine,
+              startLine: anchorLine,
+              endLine: anchorLine,
               side: "RIGHT",
               title: "`except: pass` silently swallows exceptions",
               message:

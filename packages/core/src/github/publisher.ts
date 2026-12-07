@@ -1,6 +1,7 @@
 import type { Octokit } from "@octokit/rest";
 import {
   extractExistingFingerprints,
+  formatGroupedInlineCommentBody,
   formatInlineCommentBody,
   formatSummaryComment,
   SUMMARY_COMMENT_MARKER,
@@ -133,6 +134,46 @@ export function toGitHubReviewComment(
   return payload;
 }
 
+/**
+ * Converts validated inline findings into GitHub review comment payloads,
+ * merging multiple findings that target the exact same `(path, side, startLine, endLine)`
+ * into one single comment thread to avoid stacked duplicate comments on the same line.
+ */
+export function toGitHubReviewComments(
+  findings: readonly Finding[]
+): GitHubReviewCommentPayload[] {
+  const grouped = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (!f.isInlineAnchorable || f.startLine === undefined) continue;
+    const endLine = f.endLine ?? f.startLine;
+    const key = `${f.path}|${f.side}|${f.startLine}|${endLine}`;
+    const list = grouped.get(key) ?? [];
+    list.push(f);
+    grouped.set(key, list);
+  }
+
+  const payloads: GitHubReviewCommentPayload[] = [];
+  for (const group of grouped.values()) {
+    const first = group[0]!;
+    const startLine = first.startLine!;
+    const endLine = first.endLine ?? startLine;
+    const side = first.side;
+    const payload: GitHubReviewCommentPayload = {
+      path: first.path,
+      line: endLine,
+      side,
+      body: formatGroupedInlineCommentBody(group),
+    };
+    if (endLine > startLine) {
+      payload.start_line = startLine;
+      payload.start_side = side;
+    }
+    payloads.push(payload);
+  }
+
+  return payloads;
+}
+
 export interface PublishReviewOptions extends PullRequestRef {
   commitId: string;
   result: ReviewResult;
@@ -150,9 +191,9 @@ export interface PublishReviewOutcome {
 /**
  * Publishes a review to GitHub:
  * 1. Upserts the sticky summary walkthrough comment (`<!-- pr-review-bot:summary -->`)
- * 2. Posts validated inline comments via a single atomic `pulls.createReview`
- *    (defaults to non-blocking `COMMENT`). Falls back gracefully if GitHub
- *    rejects an individual line due to concurrent pushes.
+ * 2. Posts validated inline comments (merged per line range) via a single atomic
+ *    `pulls.createReview` (defaults to non-blocking `COMMENT`). Falls back gracefully
+ *    if GitHub rejects an individual line due to concurrent pushes.
  */
 export async function publishPullRequestReview(
   octokit: RestOctokit,
@@ -193,9 +234,7 @@ export async function publishPullRequestReview(
     }
   }
 
-  const comments = result.inlineFindings
-    .map(toGitHubReviewComment)
-    .filter((c): c is GitHubReviewCommentPayload => c !== null);
+  const comments = toGitHubReviewComments(result.inlineFindings);
 
   if (comments.length === 0) {
     return {

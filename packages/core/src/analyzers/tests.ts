@@ -317,6 +317,7 @@ export async function runTestsAnalyzer(
         changedPaths
       );
       if (!existsInRepo) {
+        const minLines = ctx.config.thresholds.minLinesForTestRequirement;
         findings.push({
           ruleId: "test/missing-companion-test",
           category: "tests",
@@ -324,7 +325,7 @@ export async function runTestsAnalyzer(
           confidence: 0.82,
           path: file.diff.path,
           title: `No companion test file found for \`${file.diff.path}\``,
-          message: `\`${file.diff.path}\` adds **${file.diff.additions} lines** of logic, but no matching unit test file (e.g. \`*.test.*\` / \`test_*.py\` / \`*_test.go\`) was found in the repository or PR.`,
+          message: `\`${file.diff.path}\` adds **${file.diff.additions} lines** of logic (threshold: ${minLines} lines), but no matching unit test file (e.g. \`*.test.*\` / \`test_*.py\` / \`*_test.go\`) was found in the repository or PR.`,
           source: "tests",
         });
       }

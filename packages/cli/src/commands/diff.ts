@@ -123,6 +123,7 @@ export async function runDiffCommand(
     rawDiff,
     provider,
     config: explicitConfig,
+    configRef: "head",
     sarifLogs,
   });
 

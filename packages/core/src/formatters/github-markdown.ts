@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import type { Severity } from "../types/config.js";
 import type {
   Finding,
@@ -23,6 +24,55 @@ const RISK_BADGE: Record<RiskLevel, string> = {
   low: "🟢 Low",
 };
 
+const HASH_COMMENT_EXTS = new Set([
+  ".py",
+  ".pyi",
+  ".yml",
+  ".yaml",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".rb",
+  ".toml",
+  ".pl",
+  ".r",
+  ".tf",
+  ".ini",
+]);
+
+const HASH_COMMENT_BASENAMES = new Set(["dockerfile", "makefile", "gemfile", "rakefile"]);
+
+const DASH_COMMENT_EXTS = new Set([".sql", ".lua", ".hs"]);
+const BLOCK_COMMENT_EXTS = new Set([".css", ".scss", ".less"]);
+const HTML_COMMENT_EXTS = new Set([".html", ".htm", ".xml", ".svg", ".md", ".vue"]);
+
+/**
+ * Formats a language-appropriate `reviewbot-ignore-next-line` hint matching
+ * the target file's native comment syntax.
+ */
+export function formatSuppressionHint(
+  filePath: string,
+  ruleIds: readonly string[]
+): string {
+  const ext = path.extname(filePath).toLowerCase();
+  const base = path.basename(filePath).toLowerCase();
+  const rulesText = ruleIds.join(", ");
+
+  if (HASH_COMMENT_EXTS.has(ext) || HASH_COMMENT_BASENAMES.has(base)) {
+    return `# reviewbot-ignore-next-line ${rulesText}`;
+  }
+  if (DASH_COMMENT_EXTS.has(ext)) {
+    return `-- reviewbot-ignore-next-line ${rulesText}`;
+  }
+  if (BLOCK_COMMENT_EXTS.has(ext)) {
+    return `/* reviewbot-ignore-next-line ${rulesText} */`;
+  }
+  if (HTML_COMMENT_EXTS.has(ext)) {
+    return `<!-- reviewbot-ignore-next-line ${rulesText} -->`;
+  }
+  return `// reviewbot-ignore-next-line ${rulesText}`;
+}
+
 /**
  * Extracts previously posted finding fingerprints from existing GitHub review
  * comments so incremental `synchronize` runs avoid posting duplicate threads.
@@ -43,40 +93,75 @@ export function extractExistingFingerprints(
 
 /**
  * Renders a single inline GitHub pull request review comment with severity
- * badge, rule ID, optional 1-click GitHub ```suggestion block, and hidden
- * deduplication fingerprint.
+ * badge, rule ID, optional 1-click GitHub ```suggestion block, language-aware
+ * suppression hint, and hidden deduplication fingerprint.
  */
 export function formatInlineCommentBody(finding: Finding): string {
-  const lines: string[] = [
-    `${SEVERITY_BADGE[finding.severity]} · \`${finding.ruleId}\` — **${finding.title}**`,
-    "",
-    finding.message,
-  ];
+  return formatGroupedInlineCommentBody([finding]);
+}
 
-  if (finding.suggestion) {
-    lines.push(
+/**
+ * Renders one or more findings sharing the exact same `(path, side, startLine, endLine)`
+ * as a single consolidated GitHub review comment so stacked threads never appear
+ * on the same line.
+ */
+export function formatGroupedInlineCommentBody(
+  findings: readonly Finding[]
+): string {
+  if (findings.length === 0) return "";
+
+  const first = findings[0]!;
+  const sections: string[] = [];
+  const withSuggestions = findings.filter((f) => f.suggestion !== undefined);
+  const canRenderSingleSuggestion = withSuggestions.length === 1;
+
+  for (const finding of findings) {
+    const part: string[] = [
+      `${SEVERITY_BADGE[finding.severity]} · \`${finding.ruleId}\` — **${finding.title}**`,
       "",
-      "```suggestion",
-      finding.suggestion.replacement,
-      "```"
-    );
+      finding.message,
+    ];
+    if (canRenderSingleSuggestion && finding.suggestion) {
+      part.push("", "```suggestion", finding.suggestion.replacement, "```");
+    }
+    sections.push(part.join("\n"));
   }
 
-  lines.push(
-    "",
-    `<sub>Suppress intentionally with \`// reviewbot-ignore-next-line ${finding.ruleId}\`</sub>`,
-    `<!-- pr-review-bot:fp:${finding.fingerprint} -->`
-  );
+  const uniqueRuleIds = Array.from(new Set(findings.map((f) => f.ruleId)));
+  const hint = formatSuppressionHint(first.path, uniqueRuleIds);
+  const fpMarkers = findings.map((f) => `<!-- pr-review-bot:fp:${f.fingerprint} -->`);
 
-  return lines.join("\n");
+  return [
+    sections.join("\n\n---\n\n"),
+    "",
+    `<sub>Suppress intentionally with \`${hint}\`</sub>`,
+    ...fpMarkers,
+  ].join("\n");
+}
+
+function formatVisibilitySuffix(language: string, exported: boolean): string {
+  if (!exported) return "";
+  switch (language) {
+    case "typescript":
+    case "tsx":
+    case "javascript":
+      return " (export)";
+    case "rust":
+      return " (pub)";
+    case "java":
+      return " (public)";
+    default:
+      // In Python and Go, module/package visibility is convention-based rather than an `export` keyword
+      return "";
+  }
 }
 
 function formatSymbolsCell(entry: WalkthroughEntry): string {
   if (entry.symbols.length === 0) return "_No structural symbol changes_";
   const parts = entry.symbols.slice(0, 6).map((s) => {
     const icon = s.change === "added" ? "+" : s.change === "removed" ? "-" : "~";
-    const exp = s.exported ? " (export)" : "";
-    return `\`${icon}${s.name}\`${exp}`;
+    const vis = formatVisibilitySuffix(entry.language, s.exported);
+    return `\`${icon}${s.name}\`${vis}`;
   });
   if (entry.symbols.length > 6) {
     parts.push(`_+${entry.symbols.length - 6} more_`);
@@ -167,7 +252,7 @@ export function formatSummaryComment(
     "<summary>Review Telemetry (0 LLM tokens used)</summary>",
     "",
     `- Raw candidates: **${result.stats.rawFindingsCount}**`,
-    `- Inline comments posted: **${result.stats.inlineCount}**`,
+    `- Inline findings: **${result.stats.inlineCount}**`,
     `- Summary / PR-level findings: **${result.stats.summaryOnlyCount}** (overflow: ${result.stats.overflowCount})`,
     `- Suppressed via rules / inline ignore: **${result.stats.suppressedCount}**`,
     `- Deduplicated: **${result.stats.deduplicatedCount}**`,

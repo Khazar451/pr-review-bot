@@ -152,6 +152,7 @@ customRules:
         "db/migrations/002_role.sql": migrationSql,
       },
       {
+        ".reviewbot.yml": configYaml,
         "src/domain/calc.ts": baseDomain,
       }
     );
