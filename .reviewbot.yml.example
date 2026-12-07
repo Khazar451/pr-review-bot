@@ -1,0 +1,83 @@
+version: 1
+
+review:
+  # Non-blocking COMMENT by default. Set to REQUEST_CHANGES or enable requestChangesOnCritical to block merges.
+  event: COMMENT
+  requestChangesOnCritical: false
+  # Minimum severity to report: critical | high | medium | low
+  minSeverity: low
+  # Maximum inline diff comments per PR (overflow findings fold into the summary comment)
+  maxInlineComments: 10
+  # Skip draft PRs automatically
+  skipDrafts: true
+  # Attach 1-click GitHub ```suggestion auto-fixes where deterministic
+  enableSuggestions: true
+  analyzers:
+    security: true
+    correctness: true
+    architecture: true
+    tests: true
+    customRules: true
+
+thresholds:
+  maxCyclomaticComplexity: 12
+  maxNestingDepth: 4
+  maxFunctionLines: 60
+  maxFunctionParams: 5
+  maxPrLines: 500
+  maxPrFiles: 20
+  minSecretEntropy: 3.5
+  minLinesForTestRequirement: 15
+
+# Extra ignore globs merged with built-in defaults (lockfiles, dist, binaries, generated code)
+ignore:
+  - "docs/generated/**"
+
+# Globally disable specific rule IDs if desired
+disabledRules: []
+
+# Paths flagged as sensitive in the deterministic PR risk score
+sensitivePaths:
+  - "**/auth/**"
+  - "**/security/**"
+  - "**/crypto/**"
+  - "**/migrations/**"
+  - ".github/workflows/**"
+  - "**/billing/**"
+
+customRules:
+  # Pattern rules with optional deterministic 1-click `replace` suggestions
+  regex:
+    - id: no-moment-js
+      description: Prefer date-fns or Temporal over moment.js
+      message: "Avoid introducing `moment`; use `date-fns` or native `Intl` / `Temporal`."
+      severity: medium
+      files: ["src/**/*.{ts,tsx,js,jsx}"]
+      pattern: "from ['\"]moment['\"]"
+      replace: "from 'date-fns'"
+
+  # Custom Tree-sitter S-expression AST queries (supports typescript, tsx, javascript, python, go, rust, java)
+  ast:
+    - id: no-browser-alert
+      description: Disallow window alert()
+      message: "Use the app notification banner instead of blocking `alert()`."
+      severity: medium
+      languages: ["typescript", "tsx", "javascript"]
+      files: ["src/**"]
+      query: '(call_expression function: (identifier) @fn (#eq? @fn "alert")) @match'
+
+  # Architectural layer import boundaries
+  forbiddenImports:
+    - id: domain-no-infra
+      from: "src/domain/**"
+      cannotImport: ["src/infra/**", "src/db/**"]
+      message: "Domain layer must stay decoupled from infrastructure adapters."
+      severity: high
+
+  # Remind authors when paired files should change together
+  coChange:
+    - id: migration-docs
+      whenChanged: "db/migrations/**"
+      requireAlsoChanged: ["docs/schema.md"]
+      message: "Database migration modified without updating `docs/schema.md`."
+      severity: medium
