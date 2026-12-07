@@ -19,7 +19,6 @@ const WASM_GRAMMAR_MAP: Partial<Record<SupportedLanguage, string>> = {
   go: "tree-sitter-go.wasm",
   rust: "tree-sitter-rust.wasm",
   java: "tree-sitter-java.wasm",
-  yaml: "tree-sitter-yaml.wasm",
 };
 
 export function detectLanguage(filePath: string): SupportedLanguage {
@@ -681,6 +680,8 @@ export class AstEngine {
       parser.setLanguage(lang);
       tree = parser.parse(content);
       return fn({ tree, lang, language });
+    } catch {
+      return null;
     } finally {
       if (tree) tree.delete();
       parser.delete();
