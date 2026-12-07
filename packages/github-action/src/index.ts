@@ -105,10 +105,6 @@ export async function runAction(): Promise<void> {
     pullNumber,
   });
 
-  const localProvider = new LocalFsCodebaseProvider({
-    rootDir: workspaceDir,
-    baseRef: prData.baseSha,
-  });
   const remoteProvider = new GitHubApiCodebaseProvider({
     octokit,
     owner,
@@ -116,9 +112,25 @@ export async function runAction(): Promise<void> {
     baseSha: prData.baseSha,
     headSha: prData.headSha,
   });
-  const provider = new HybridActionCodebaseProvider(localProvider, remoteProvider);
 
-  const rawCfgText = await provider.readFile(configPath, "head");
+  // On `pull_request_target` (which also fires for conflicting & fork PRs),
+  // the workspace holds the trusted base branch, NOT the PR head — read PR
+  // files strictly via the GitHub API instead of local disk.
+  const isPullRequestTarget =
+    github.context.eventName === "pull_request_target";
+  const provider: CodebaseProvider = isPullRequestTarget
+    ? remoteProvider
+    : new HybridActionCodebaseProvider(
+        new LocalFsCodebaseProvider({
+          rootDir: workspaceDir,
+          baseRef: prData.baseSha,
+        }),
+        remoteProvider
+      );
+
+  const repoFiles = await provider.listFiles();
+  const hasCfg = repoFiles.length === 0 || repoFiles.includes(configPath);
+  const rawCfgText = hasCfg ? await provider.readFile(configPath, "head") : null;
   const { config, warnings } = parseReviewBotConfig(rawCfgText, configPath);
   for (const w of warnings) core.warning(w);
 
@@ -144,6 +156,7 @@ export async function runAction(): Promise<void> {
     config,
     sarifLogs,
     existingFingerprints: prData.existingFingerprints,
+    hasMergeConflict: prData.hasMergeConflict,
   });
 
   const totalFindings =

@@ -17,6 +17,7 @@ export interface PullRequestReviewData {
   baseSha: string;
   headSha: string;
   isDraft: boolean;
+  hasMergeConflict: boolean;
   title: string;
   rawDiff: string;
   existingFingerprints: Set<string>;
@@ -32,28 +33,44 @@ export async function fetchPullRequestReviewData(
   octokit: RestOctokit,
   ref: PullRequestRef
 ): Promise<PullRequestReviewData> {
-  const [{ data: pr }, diffResp, existingReviewComments] = await Promise.all([
-    octokit.rest.pulls.get({
-      owner: ref.owner,
-      repo: ref.repo,
-      pull_number: ref.pullNumber,
-    }),
-    octokit.rest.pulls.get({
-      owner: ref.owner,
-      repo: ref.repo,
-      pull_number: ref.pullNumber,
-      mediaType: { format: "diff" },
-    }),
-    octokit.rest.pulls
-      .listReviewComments({
+  const [{ data: initialPr }, diffResp, existingReviewComments] =
+    await Promise.all([
+      octokit.rest.pulls.get({
         owner: ref.owner,
         repo: ref.repo,
         pull_number: ref.pullNumber,
-        per_page: 100,
+      }),
+      octokit.rest.pulls.get({
+        owner: ref.owner,
+        repo: ref.repo,
+        pull_number: ref.pullNumber,
+        mediaType: { format: "diff" },
+      }),
+      octokit.rest.pulls
+        .listReviewComments({
+          owner: ref.owner,
+          repo: ref.repo,
+          pull_number: ref.pullNumber,
+          per_page: 100,
+        })
+        .then((r) => r.data)
+        .catch(() => []),
+    ]);
+
+  let pr = initialPr;
+  // GitHub computes `mergeable` asynchronously on newly opened/updated PRs
+  if (pr.mergeable === null && pr.state === "open") {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const refreshed = await octokit.rest.pulls
+      .get({
+        owner: ref.owner,
+        repo: ref.repo,
+        pull_number: ref.pullNumber,
       })
       .then((r) => r.data)
-      .catch(() => []),
-  ]);
+      .catch(() => pr);
+    pr = refreshed;
+  }
 
   const rawDiff =
     typeof diffResp.data === "string"
@@ -64,10 +81,14 @@ export async function fetchPullRequestReviewData(
     existingReviewComments.map((c) => c.body ?? "")
   );
 
+  const hasMergeConflict =
+    pr.mergeable === false || pr.mergeable_state === "dirty";
+
   return {
     baseSha: pr.base.sha,
     headSha: pr.head.sha,
     isDraft: Boolean(pr.draft),
+    hasMergeConflict,
     title: pr.title,
     rawDiff,
     existingFingerprints,

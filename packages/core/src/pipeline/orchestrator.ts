@@ -40,6 +40,8 @@ export interface ReviewPipelineOptions {
   sarifLogs?: string[];
   /** Optional fingerprints of already-posted bot comments to prevent duplicates */
   existingFingerprints?: ReadonlySet<string>;
+  /** Set true when GitHub reports merge conflicts against the base branch */
+  hasMergeConflict?: boolean;
   /** Optional AstEngine instance (defaults to shared lazy WASM engine) */
   astEngine?: AstEngine;
 }
@@ -63,15 +65,26 @@ export async function runReviewPipeline(
       : new CachedCodebaseProvider(options.provider);
   const astEngine = options.astEngine ?? getDefaultAstEngine();
 
+  const repoFiles = await cachedProvider.listFiles();
+  const repoFileSet = new Set(repoFiles);
+
   // 1. Load configuration (explicit override or repo `.reviewbot.yml`)
   let config: ReviewBotConfig;
   if (options.config) {
     config = options.config;
   } else {
     const cfgPath = options.configPath ?? ".reviewbot.yml";
-    const yamlText =
-      (await cachedProvider.readFile(cfgPath, "head")) ??
-      (await cachedProvider.readFile(".reviewbot.yaml", "head"));
+    let yamlText: string | null = null;
+    if (repoFileSet.size === 0 || repoFileSet.has(cfgPath)) {
+      yamlText = await cachedProvider.readFile(cfgPath, "head");
+    }
+    if (
+      yamlText === null &&
+      cfgPath === ".reviewbot.yml" &&
+      (repoFileSet.size === 0 || repoFileSet.has(".reviewbot.yaml"))
+    ) {
+      yamlText = await cachedProvider.readFile(".reviewbot.yaml", "head");
+    }
     config = parseReviewBotConfig(yamlText, cfgPath).config;
   }
 
@@ -82,51 +95,48 @@ export async function runReviewPipeline(
   const { included, ignored } = filterDiffFiles(parsedDiff.files, config.ignore);
 
   // 3. Build per-file AST + base/head symbol diff context in parallel
-  const [repoFiles, analyzedFiles] = await Promise.all([
-    cachedProvider.listFiles(),
-    Promise.all(
-      included.map(async (fileDiff): Promise<AnalyzedFileContext> => {
-        const language = detectLanguage(fileDiff.path);
-        const [headContent, baseContent] = await Promise.all([
-          fileDiff.status === "deleted"
-            ? Promise.resolve(null)
-            : cachedProvider.readFile(fileDiff.path, "head"),
-          fileDiff.status === "added"
-            ? Promise.resolve(null)
-            : cachedProvider.readFile(fileDiff.oldPath ?? fileDiff.path, "base"),
-        ]);
+  const analyzedFiles = await Promise.all(
+    included.map(async (fileDiff): Promise<AnalyzedFileContext> => {
+      const language = detectLanguage(fileDiff.path);
+      const [headContent, baseContent] = await Promise.all([
+        fileDiff.status === "deleted"
+          ? Promise.resolve(null)
+          : cachedProvider.readFile(fileDiff.path, "head"),
+        fileDiff.status === "added"
+          ? Promise.resolve(null)
+          : cachedProvider.readFile(fileDiff.oldPath ?? fileDiff.path, "base"),
+      ]);
 
-        const [headAst, baseAst] = await Promise.all([
-          headContent !== null
-            ? astEngine.analyzeFile(fileDiff.path, headContent)
-            : Promise.resolve(null),
-          baseContent !== null
-            ? astEngine.analyzeFile(fileDiff.oldPath ?? fileDiff.path, baseContent)
-            : Promise.resolve(null),
-        ]);
+      const [headAst, baseAst] = await Promise.all([
+        headContent !== null
+          ? astEngine.analyzeFile(fileDiff.path, headContent)
+          : Promise.resolve(null),
+        baseContent !== null
+          ? astEngine.analyzeFile(fileDiff.oldPath ?? fileDiff.path, baseContent)
+          : Promise.resolve(null),
+      ]);
 
-        const { changes, breakingExports } = computeSymbolDiff(
-          fileDiff,
-          hunkIndex,
-          baseAst,
-          headAst
-        );
+      const { changes, breakingExports } = computeSymbolDiff(
+        fileDiff,
+        hunkIndex,
+        baseAst,
+        headAst
+      );
 
-        return {
-          diff: fileDiff,
-          language,
-          headContent,
-          baseContent,
-          headAst,
-          baseAst,
-          symbolChanges: changes,
-          breakingExports,
-          addedLineNumbers: new Set(hunkIndex.getAddedLines(fileDiff.path)),
-          isTestFile: isTestFilePath(fileDiff.path),
-        };
-      })
-    ),
-  ]);
+      return {
+        diff: fileDiff,
+        language,
+        headContent,
+        baseContent,
+        headAst,
+        baseAst,
+        symbolChanges: changes,
+        breakingExports,
+        addedLineNumbers: new Set(hunkIndex.getAddedLines(fileDiff.path)),
+        isTestFile: isTestFilePath(fileDiff.path),
+      };
+    })
+  );
 
   // Parse inline `reviewbot-ignore` suppressions per file
   const suppressionsByFile = new Map<string, SuppressionTable>();
@@ -163,7 +173,24 @@ export async function runReviewPipeline(
     sarifFindings.push(...parsed.findings);
   }
 
+  const mergeConflictFindings: RawFinding[] = options.hasMergeConflict
+    ? [
+        {
+          ruleId: "git/merge-conflict",
+          category: "correctness",
+          severity: "critical",
+          confidence: 1,
+          path: allChangedPaths[0] ?? "(pull-request)",
+          title: "Pull request has Git merge conflicts with the base branch",
+          message:
+            "This branch cannot be cleanly merged into the base branch (`mergeable_state: dirty`). Rebase or merge the base branch and resolve conflicts before merging.",
+          source: "git",
+        },
+      ]
+    : [];
+
   const rawFindings: RawFinding[] = [
+    ...mergeConflictFindings,
     ...secFindings,
     ...bugFindings,
     ...archFindings,

@@ -98,6 +98,7 @@ export async function runPrCommand(
     config: explicitConfig,
     sarifLogs,
     existingFingerprints: prData.existingFingerprints,
+    hasMergeConflict: prData.hasMergeConflict,
   });
 
   if (options.post) {

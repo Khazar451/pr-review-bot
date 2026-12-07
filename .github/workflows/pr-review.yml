@@ -1,7 +1,10 @@
 name: PR Review Bot
 
 on:
-  pull_request:
+  # Runs on the trusted base branch so the bot reviews automatically as
+  # github-actions[bot] even when a PR has Git merge conflicts or comes from a fork.
+  # Safe because this workflow NEVER checks out or executes untrusted PR head code.
+  pull_request_target: # reviewbot-ignore sec/gha-pull-request-target -- read-only API analysis on trusted base checkout
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -12,10 +15,8 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout trusted base branch (never PR head)
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Run Deterministic PR Review Bot
         uses: ./packages/github-action

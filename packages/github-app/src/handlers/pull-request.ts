@@ -110,6 +110,7 @@ export async function handlePullRequestEvent(
       provider,
       config,
       existingFingerprints: prData.existingFingerprints,
+      hasMergeConflict: prData.hasMergeConflict,
     });
 
     const outcome = await publishPullRequestReview(octokit, {

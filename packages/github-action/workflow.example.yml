@@ -1,7 +1,11 @@
 name: PR Review Bot (Zero-Token)
 
 on:
-  pull_request:
+  # Using pull_request_target ensures github-actions[bot] reviews automatically
+  # even when a PR has Git merge conflicts or comes from a fork.
+  # Safe because this workflow only checks out the trusted base branch and
+  # never executes untrusted PR head code.
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -12,15 +16,8 @@ jobs:
   deterministic-review:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout trusted base branch
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Run Deterministic PR Review Bot
         uses: Khazar451/pr-review-bot/packages/github-action@main
