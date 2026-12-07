@@ -1,46 +1,6 @@
-name: "Deterministic PR Review Bot (Zero-Token AST)"
-description: "Zero-token, 100% deterministic AST, security, architecture, test, and SARIF pull request reviewer."
+name: "Conflicting Action Title (Old Base)"
+description: "Intentionally conflicting edit to packages/github-action/action.yml from commit 0ac4252."
 author: "Khazar451"
-branding:
-  icon: "shield"
-  color: "blue"
-
-inputs:
-  github-token:
-    description: "GitHub token with pull-requests:write and contents:read permissions"
-    required: false
-    default: ${{ github.token }}
-  config-path:
-    description: "Path to .reviewbot.yml configuration file"
-    required: false
-    default: ".reviewbot.yml"
-  sarif-files:
-    description: "Optional comma- or newline-separated SARIF 2.1.0 report paths to ingest"
-    required: false
-    default: ""
-  sarif-output:
-    description: "Optional path to write findings as a SARIF 2.1.0 JSON report"
-    required: false
-    default: ""
-  post-review:
-    description: "Post non-blocking COMMENT review and sticky summary to the PR"
-    required: false
-    default: "true"
-  fail-on-severity:
-    description: "Optional severity threshold (critical|high|medium|low) to fail the CI step; blank stays non-blocking"
-    required: false
-    default: ""
-
-outputs:
-  risk-level:
-    description: "Deterministic PR risk level (low, medium, high, critical)"
-  risk-score:
-    description: "Deterministic PR risk score (0-100)"
-  findings-count:
-    description: "Total number of active findings (inline + summary)"
-  inline-count:
-    description: "Number of diff-anchored inline findings posted"
-
 runs:
   using: "node20"
-  main: "dist/index.js"
+  main: "dist/conflicting-entry.js"
