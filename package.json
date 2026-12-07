@@ -11,8 +11,8 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspace=@pr-review-bot/core && npm run build --workspace=@pr-review-bot/cli --workspace=@pr-review-bot/github-action --workspace=@pr-review-bot/github-app",
+    "typecheck": "npm run build --workspace=@pr-review-bot/core && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "npm run clean --workspaces --if-present"

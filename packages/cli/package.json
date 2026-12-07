@@ -1,0 +1,20 @@
+{
+  "name": "@pr-review-bot/cli",
+  "version": "0.1.0",
+  "description": "Local and CI CLI for the zero-token deterministic PR review bot",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "pr-review": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@octokit/rest": "^21.1.1",
+    "@pr-review-bot/core": "*"
+  }
+}

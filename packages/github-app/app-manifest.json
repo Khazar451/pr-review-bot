@@ -1,0 +1,18 @@
+{
+  "name": "PR Review Bot (Zero-Token AST)",
+  "url": "https://github.com/Khazar451/pr-review-bot",
+  "hook_attributes": {
+    "url": "https://your-server.example.com/api/github/webhooks",
+    "active": true
+  },
+  "public": false,
+  "default_permissions": {
+    "contents": "read",
+    "pull_requests": "write",
+    "issues": "write",
+    "checks": "write"
+  },
+  "default_events": [
+    "pull_request"
+  ]
+}

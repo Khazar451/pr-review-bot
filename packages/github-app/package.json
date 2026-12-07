@@ -1,0 +1,20 @@
+{
+  "name": "@pr-review-bot/github-app",
+  "version": "0.1.0",
+  "description": "Standalone GitHub App webhook server for the zero-token deterministic PR review bot",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@octokit/app": "^15.1.6",
+    "@octokit/rest": "^21.1.1",
+    "@pr-review-bot/core": "*",
+    "hono": "^4.7.4"
+  }
+}

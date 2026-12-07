@@ -1,0 +1,18 @@
+{
+  "name": "@pr-review-bot/github-action",
+  "version": "0.1.0",
+  "description": "Zero-hosting GitHub Action adapter for the zero-token deterministic PR review bot",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@actions/core": "^1.11.1",
+    "@actions/github": "^6.0.0",
+    "@octokit/rest": "^21.1.1",
+    "@pr-review-bot/core": "*"
+  }
+}

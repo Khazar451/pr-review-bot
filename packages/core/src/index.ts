@@ -30,3 +30,4 @@ export * from "./pipeline/orchestrator.js";
 export * from "./formatters/github-markdown.js";
 export * from "./formatters/sarif-output.js";
 export * from "./formatters/terminal.js";
+export * from "./github/publisher.js";
